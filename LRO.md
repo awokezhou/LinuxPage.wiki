@@ -219,12 +219,12 @@ out:
 * 获取LRO descriptor
 这里是通过一个函数lro_get_desc()来处理的，一会儿重点看一下
 
-*vlan信息判断，不用管
+* vlan信息判断，不用管
 
-*active判断
+* active判断
 这里根据前文lro_get_desc()函数得来的LRO descriptor的active标志做了一个判断，注释说如果active为0，表示一个新的LRO session，然后做了一些初始化什么的，返回了0。前面分析说过了，返回0表示函数执行成功，会调用netif_receive_skb()或者netif_rx()
 
-*报文挂接
+* 报文挂接
 经过了一些判断条件后，调用了lro_add_packet()函数，有点像是把这一帧数据加入到LRO中，然后判断了大小是否超过最大限制，如果超过，调用lro_flush()，这个函数和驱动中的lro_flush_all()有点像
 
 这里比较重要的点在于lro_get_desc()函数、active的含义、lro_add_packet()函数以及调用lro_flush()函数的时机

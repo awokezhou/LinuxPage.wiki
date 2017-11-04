@@ -336,7 +336,7 @@ static void lro_init_desc(struct net_lro_desc *lro_desc, struct sk_buff *skb,
 
 该函数用descriptor的parent指针指向skb，并记录了ip头、tcp头、tcp next sequence number、tcp ack、窗口大小、数据域大小等信息，并将pkt_aggr_cnt计数器初始化为1。这里有一个疑问，根据前文的分析，descriptor应该是管理了一条tcp连接的所有报文，但是这里的tcp各种信息却只有单独的记录，如果下一个tcp报文到达，这些信息怎么记录呢？先留着，返回函数，new session 的最后调用了LRO_INC_STATS()更新LRO管理器的聚合数据包数量，表明一个新的数据包已经聚合，然后返回0
 
-### lro_add_packet
+### lro_add_packet()
 如果不是一个new LRO session，会调用lro_add_packet()函数来处理，
 
 ```c

@@ -402,13 +402,9 @@ ip_tot_len追加了新skb的tcp数据长度，这个成员应该是记录整个t
 
 ![skb数据部分聚合方式](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_02.jpg)
 
-而对于另一部分与数据包信息相关的内容如tcp next sequence number等采用追加方式更新到descriptor，如图
+最后生成的tcp数据包如下图所示
 
 ![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_03.jpg)
-
-最后生成的tcp数据包如下图所示，其中白色背景区域不变，灰色背景区域值被每次新来的数据包覆盖，橙色部分以追加方式更新
-
-![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_04.jpg)
 
 ### lro_flush
 

@@ -3,7 +3,7 @@ LRO(Large Receive Offload)，是 Linux net subsystem 提供的多种网络性能
 
 如下图，LRO大致处于网卡驱动与协议栈之间
 
-![LRO在net subsysten中的位置](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_01.jpg)
+![LRO在net subsysten中的位置](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_01.png)
 
 ## 关键代码分析
 
@@ -400,11 +400,11 @@ ip_tot_len追加了新skb的tcp数据长度，这个成员应该是记录整个t
 
 总结一下，descripotr对于skb的聚合方式，是将一个tcp连接的第一包数据挂接再parent上，其后的所有数据包的数据部分挂接到last_skb指针及next下面，如图
 
-![skb数据部分聚合方式](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_02.jpg)
+![skb数据部分聚合方式](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_02.png)
 
 最后生成的tcp数据包如下图所示
 
-![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_03.jpg)
+![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_LRO_03.png)
 
 ### lro_flush
 

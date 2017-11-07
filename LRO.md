@@ -398,7 +398,62 @@ ip_tot_len追加了新skb的tcp数据长度，这个成员应该是记录整个t
 
 调用skb_pull()函数把新skb的指针移到其data指针去除头部信息的真正data部分，然后以last_skb->next的方式去挂接接下来的所有skb
 
+总结一下，descripotr对于skb的聚合方式，是将一个tcp连接的第一包数据挂接再parent上，其后的所有数据包的数据部分挂接到last_skb指针及next下面，如图
 
+![skb数据部分聚合方式](https://github.com/awokezhou/LinuxPage/blob/LinuxPage_network/res/images/net_LRO_02.jpg)
+
+而对于另一部分与数据包信息相关的内容如tcp next sequence number等采用追加方式更新到descriptor，如图
+
+![](https://github.com/awokezhou/LinuxPage/blob/LinuxPage_network/res/images/net_LRO_03.jpg)
+
+最后生成的tcp数据包如下图所示，其中白色背景区域不变，灰色背景区域值被每次新来的数据包覆盖，橙色部分以追加方式更新
+
+![](https://github.com/awokezhou/LinuxPage/blob/LinuxPage_network/res/images/net_LRO_04.jpg)
+
+### lro_flush
+
+```c
+lor_flush()函数的执行条件是
+
+	if ((lro_desc->pkt_aggr_cnt >= lro_mgr->max_aggr) ||
+	    lro_desc->parent->len > (0xFFFF - lro_mgr->dev->mtu))
+		lro_flush(lro_mgr, lro_desc);
+```
+
+如果descriptor的计数器达到最大值64，或者里面挂接的数据大小已经不能够再接收下一帧数据了，就会调用这个函数
+
+```c
+static void lro_flush(struct net_lro_mgr *lro_mgr,
+		      struct net_lro_desc *lro_desc)
+{
+	if (lro_desc->pkt_aggr_cnt > 1)
+		lro_update_tcp_ip_header(lro_desc);
+
+	skb_shinfo(lro_desc->parent)->gso_size = lro_desc->mss;
+
+	if (lro_desc->vgrp) {
+		if (lro_mgr->features & LRO_F_NAPI)
+			vlan_hwaccel_receive_skb(lro_desc->parent,
+						 lro_desc->vgrp,
+						 lro_desc->vlan_tag);
+		else
+			vlan_hwaccel_rx(lro_desc->parent,
+					lro_desc->vgrp,
+					lro_desc->vlan_tag);
+
+	} else {
+		if (lro_mgr->features & LRO_F_NAPI)
+			netif_receive_skb(lro_desc->parent);
+		else
+			netif_rx(lro_desc->parent);
+	}
+
+	LRO_INC_STATS(lro_mgr, flushed);
+	lro_clear_desc(lro_desc);
+}
+```
+
+该函数实际上就是通过调用netif_receive_skb()，将descriptor中的parent发送给协议栈，然后将descriptor清空
 
 
 

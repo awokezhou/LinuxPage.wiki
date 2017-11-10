@@ -606,5 +606,498 @@ static void del_br(struct net_bridge *br, struct list_head *head)
 }
 ```
 
-***
-未完待续
+## 为网桥添加/删除网络接口
+
+通过前面的网桥设备添加操作，添加一个网桥设备，在其net_device结构会挂接br_netdev_ops，
+```c
+static const struct net_device_ops br_netdev_ops = {
+	.ndo_open		 = br_dev_open,
+	.ndo_stop		 = br_dev_stop,
+	.ndo_start_xmit		 = br_dev_xmit,
+	.ndo_get_stats64	 = br_get_stats64,
+	.ndo_set_mac_address	 = br_set_mac_address,
+	.ndo_set_multicast_list	 = br_dev_set_multicast_list,
+	.ndo_change_mtu		 = br_change_mtu,
+	.ndo_do_ioctl		 = br_dev_ioctl,
+#ifdef CONFIG_NET_POLL_CONTROLLER
+	.ndo_netpoll_setup	 = br_netpoll_setup,
+	.ndo_netpoll_cleanup	 = br_netpoll_cleanup,
+	.ndo_poll_controller	 = br_poll_controller,
+#endif
+};
+```
+其中有一个br_dev_ioctl，点击进去，可以看到
+```c
+int br_dev_ioctl(struct net_device *dev, struct ifreq *rq, int cmd)
+{
+	struct net_bridge *br = netdev_priv(dev);
+
+	switch(cmd) {
+	case SIOCDEVPRIVATE:
+		return old_dev_ioctl(dev, rq, cmd);
+
+	case SIOCBRADDIF:
+	case SIOCBRDELIF:
+		return add_del_if(br, rq->ifr_ifindex, cmd == SIOCBRADDIF);
+
+	}
+
+	br_debug(br, "Bridge does not support ioctl 0x%x\n", cmd);
+	return -EOPNOTSUPP;
+}
+```
+这里面刚好就有SIOCBRADDIF和SIOCBRDELIF这两个ioctl参数，从这里就可以推断出，brctl addif br0 if_name，最终就会查找到这里来进行操作。但是这里首先要搞清楚一个问题，系统里可以提前创建多个网桥设备，brctl addif br0 eth0这条命令怎么就能把eth0刚好添加到br0上，而不是添加到br1、br2上呢？
+
+在最开始分析brctl命令时，分析过brctl addif这个命令的参数内容，它是向内核传递了一个ifr，ifr.ifr_name是网桥设备的名称，ifr.ifr_ifindex是要绑定的网络接口的名称，这一点很重要
+
+全局搜索一下SIOCBRADDIF都在什么地方出现过
+```txt
+---- SIOCBRADDIF Matches (6 in 4 files) ----
+Br_ioctl.c (linux-2.6.36.x\net\bridge):	case SIOCBRADDIF:
+Br_ioctl.c (linux-2.6.36.x\net\bridge):		return add_del_if(br, rq->ifr_ifindex, cmd == SIOCBRADDIF);
+Dev.c (linux-2.6.36.x\net\core):		    cmd == SIOCBRADDIF ||
+Dev.c (linux-2.6.36.x\net\core):	case SIOCBRADDIF:
+Socket.c (linux-2.6.36.x\net):	case SIOCBRADDIF:
+Sockios.h (linux-2.6.36.x\include\linux):#define SIOCBRADDIF	0x89a2		/* add interface to bridge      */
+```
+
+大概在socket.c、dev.c和br_ioctl.c里面出现过。这里就需要对linux的系统调用大概过程有一个认识，ioctl这个系统调用是怎么走的呢，我也不是很清楚，但是一定是从最抽象的层次一层一层到最具体的层次
+```txt
+                    syscall  
+**********************************************
+    net dev         char dev        block dev
+**********************************************
+  br_ioctl...      gpio_ioctl...   flash_ioctl...
+```
+就像我们在应用层使用read()、write()这些系统调用，内核怎么知道我们到底读的是什么东西呢，读的是文件系统里的一个文件，还是设备驱动，起始是通过名字和设备号来区分的，无论是字符设备、块设备、网络设备，都会有它自己的标识，当使用系统调用时，传入的参数就指定了访问的到底是哪种设备
+
+通过socket()返回的fd来做ioctl，当然访问的是网络设备，这一点没问题，然后在网络设备里又有好多种，有网桥、网络接口、虚接口等，内核又怎么知道访问的是哪一种具体的设备呢？通过传入的iocto参数和ifr来区分大致可以推断出这个ioctl的执行流程是 
+```txt
+socket.c -> dev.c -> br_ioctl.c
+```
+
+先来看socket.c里的iotcl部分
+```c
+	case SIOCSIFTXQLEN:
+	case SIOCBRADDIF:
+	case SIOCBRDELIF:
+	case SIOCSIFNAME:
+	case SIOCGMIIPHY:
+	case SIOCGMIIREG:
+	case SIOCSMIIREG:
+		return dev_ifsioc(net, sock, cmd, argp);
+```
+如果有以上这些cmd，就会调用dev_ifsioc()函数，进去看看
+```
+static int dev_ifsioc(struct net *net, struct socket *sock,
+			 unsigned int cmd, struct compat_ifreq __user *uifr32)
+{
+	struct ifreq __user *uifr;
+	int err;
+
+	uifr = compat_alloc_user_space(sizeof(*uifr));
+	if (copy_in_user(uifr, uifr32, sizeof(*uifr32)))
+		return -EFAULT;
+
+	err = sock_do_ioctl(net, sock, cmd, (unsigned long)uifr);
+
+	if (!err) {
+		switch (cmd) {
+		case SIOCGIFFLAGS:
+		case SIOCGIFMETRIC:
+		case SIOCGIFMTU:
+		case SIOCGIFMEM:
+		case SIOCGIFHWADDR:
+		case SIOCGIFINDEX:
+		case SIOCGIFADDR:
+		case SIOCGIFBRDADDR:
+		case SIOCGIFDSTADDR:
+		case SIOCGIFNETMASK:
+		case SIOCGIFPFLAGS:
+		case SIOCGIFTXQLEN:
+		case SIOCGMIIPHY:
+		case SIOCGMIIREG:
+			if (copy_in_user(uifr32, uifr, sizeof(*uifr32)))
+				err = -EFAULT;
+			break;
+		}
+	}
+	return err;
+}
+```
+这个函数调用copy_in_user()将用户空间传进来的ifr信息接收到一块内存上，用uifr这个指针记录了位置，然后调用sock_do_ioctl()，传入了uifr
+```c
+static long sock_do_ioctl(struct net *net, struct socket *sock,
+				 unsigned int cmd, unsigned long arg)
+{
+	int err;
+	void __user *argp = (void __user *)arg;
+
+	err = sock->ops->ioctl(sock, cmd, arg);
+
+	/*
+	 * If this ioctl is unknown try to hand it down
+	 * to the NIC driver.
+	 */
+	if (err == -ENOIOCTLCMD)
+		err = dev_ioctl(net, cmd, argp);
+
+	return err;
+}
+```
+这里调用了一个sock->ops->ioctl()来处理，如果返回值为ENOIOCTLCMD，就会调用dev_ioctl()。那怎么知道这个sock->ops->ioctl()是什么函数？它的调用结果是什么呢？这就得明白应用层调用socket()时内核都会干什么，内核是如何创建并初始化这个套接字的，才能准确定位这个sock->ops->ioctl()是哪个函数，这里不展开分析了
+
+简单来说，内核会根据socket(domain, type, proto)传入的这些参数，来判断到底挂接哪种ops，因为brctl命令创建的是以“AF_INET、SOCK_STREAM、0”为参数的套接字，所以最后这个ops指向一个inet_stream_ops，
+```c
+const struct proto_ops inet_stream_ops = {
+	.family		   = PF_INET,
+	.owner		   = THIS_MODULE,
+	.release	   = inet_release,
+	.bind		   = inet_bind,
+	.connect	   = inet_stream_connect,
+	.socketpair	   = sock_no_socketpair,
+	.accept		   = inet_accept,
+	.getname	   = inet_getname,
+	.poll		   = tcp_poll,
+	.ioctl		   = inet_ioctl,
+	.listen		   = inet_listen,
+	.shutdown	   = inet_shutdown,
+	.setsockopt	   = sock_common_setsockopt,
+	.getsockopt	   = sock_common_getsockopt,
+	.sendmsg	   = inet_sendmsg,
+	.recvmsg	   = inet_recvmsg,
+	.mmap		   = sock_no_mmap,
+	.sendpage	   = inet_sendpage,
+	.splice_read	   = tcp_splice_read,
+#ifdef CONFIG_COMPAT
+	.compat_setsockopt = compat_sock_common_setsockopt,
+	.compat_getsockopt = compat_sock_common_getsockopt,
+#endif
+};
+EXPORT_SYMBOL(inet_stream_ops);
+```
+可以看到，这个inet_stream_ops下挂的ioctl为inet_ioctl，看看它干了什么
+```c
+int inet_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
+{
+	struct sock *sk = sock->sk;
+	int err = 0;
+	struct net *net = sock_net(sk);
+
+	switch (cmd) {
+	case SIOCGSTAMP:
+		err = sock_get_timestamp(sk, (struct timeval __user *)arg);
+		break;
+	case SIOCGSTAMPNS:
+		err = sock_get_timestampns(sk, (struct timespec __user *)arg);
+		break;
+	case SIOCADDRT:
+	case SIOCDELRT:
+	case SIOCRTMSG:
+		err = ip_rt_ioctl(net, cmd, (void __user *)arg);
+		break;
+	case SIOCDARP:
+	case SIOCGARP:
+	case SIOCSARP:
+		err = arp_ioctl(net, cmd, (void __user *)arg);
+		break;
+	case SIOCGIFADDR:
+	case SIOCSIFADDR:
+	case SIOCGIFBRDADDR:
+	case SIOCSIFBRDADDR:
+	case SIOCGIFNETMASK:
+	case SIOCSIFNETMASK:
+	case SIOCGIFDSTADDR:
+	case SIOCSIFDSTADDR:
+	case SIOCSIFPFLAGS:
+	case SIOCGIFPFLAGS:
+	case SIOCSIFFLAGS:
+		err = devinet_ioctl(net, cmd, (void __user *)arg);
+		break;
+	default:
+		if (sk->sk_prot->ioctl)
+			err = sk->sk_prot->ioctl(sk, cmd, arg);
+		else
+			err = -ENOIOCTLCMD;
+		break;
+	}
+	return err;
+}
+EXPORT_SYMBOL(inet_ioctl);
+```
+其实就是找cmd，找不到的话，返回ENOIOCTLCMD，这样就和上面的ENOIOCTLCMD衔接上了
+
+好，sock_do_ioctl()函数会调用dev_ioctl()，
+```c
+case SIOCBONDSETHWADDR:
+	case SIOCBONDCHANGEACTIVE:
+	case SIOCBRADDIF:
+	case SIOCBRDELIF:
+	case SIOCSHWTSTAMP:
+		if (!capable(CAP_NET_ADMIN))
+			return -EPERM;
+		/* fall through */
+	case SIOCBONDSLAVEINFOQUERY:
+	case SIOCBONDINFOQUERY:
+		dev_load(net, ifr.ifr_name);
+		rtnl_lock();
+		ret = dev_ifsioc(net, &ifr, cmd);
+		rtnl_unlock();
+		return ret;
+```
+发现从这里，已经进入了dev.c，就是已经判断进入了网络设备的ioctl层。这里会调用dev_load()和dev_ifsioc()，
+```c
+void dev_load(struct net *net, const char *name)
+{
+	struct net_device *dev;
+
+	rcu_read_lock();
+	dev = dev_get_by_name_rcu(net, name);
+	rcu_read_unlock();
+
+	if (!dev && capable(CAP_NET_ADMIN))
+		request_module("%s", name);
+}
+```
+dev_load()函数就是调用dev_get_by_name_rcu()根据name来找到设备，这里的name就是brctl命令的网桥设备名称，看看dev_get_by_name_rcu()是怎么找的
+```c
+struct net_device *dev_get_by_name_rcu(struct net *net, const char *name)
+{
+	struct hlist_node *p;
+	struct net_device *dev;
+	struct hlist_head *head = dev_name_hash(net, name);
+
+	hlist_for_each_entry_rcu(dev, p, head, name_hlist)
+		if (!strncmp(dev->name, name, IFNAMSIZ))
+			return dev;
+
+	return NULL;
+}
+```
+就是从name_hlist这个list中去查找的，前面分析网桥添加的时候提到过，在注册网桥到网络设备时会操作这个name_hlist，这里根据网桥名称可以找到设备
+
+然后会调用dev_ifsioc()，
+```c
+static int dev_ifsioc(struct net *net, struct ifreq *ifr, unsigned int cmd)
+{
+	int err;
+	struct net_device *dev = __dev_get_by_name(net, ifr->ifr_name);
+	const struct net_device_ops *ops;
+
+	if (!dev)
+		return -ENODEV;
+
+	ops = dev->netdev_ops;
+
+	switch (cmd) {
+	......
+	/*
+	 *	Unknown or private ioctl
+	 */
+	default:
+		if ((cmd >= SIOCDEVPRIVATE &&
+		    cmd <= SIOCDEVPRIVATE + 15) ||
+		    cmd == SIOCBONDENSLAVE ||
+		    cmd == SIOCBONDRELEASE ||
+		    cmd == SIOCBONDSETHWADDR ||
+		    cmd == SIOCBONDSLAVEINFOQUERY ||
+		    cmd == SIOCBONDINFOQUERY ||
+		    cmd == SIOCBONDCHANGEACTIVE ||
+		    cmd == SIOCGMIIPHY ||
+		    cmd == SIOCGMIIREG ||
+		    cmd == SIOCSMIIREG ||
+		    cmd == SIOCBRADDIF ||
+		    cmd == SIOCBRDELIF ||
+		    cmd == SIOCSHWTSTAMP ||
+		    cmd == SIOCWANDEV) {
+			err = -EOPNOTSUPP;
+			if (ops->ndo_do_ioctl) {
+				if (netif_device_present(dev))
+					err = ops->ndo_do_ioctl(dev, ifr, cmd);
+				else
+					err = -ENODEV;
+			}
+		} else
+			err = -EINVAL;
+
+	}
+	return err;
+}
+```
+首先调用了__dev_get_by_name()根据网桥名称获得网络设备结构体net_device，然后在switch语句里，判断net_device->ops->ndo_do_ioctl是否存在，因为添加过网桥设备的net_device结构体上挂接了br_netdev_ops，所以存在，然后就会执行ndo_do_ioctl，也就是br_netdev_ops->ndo_do_ioctl，也就是br_dev_ioctl()函数。
+
+总结一下，用户空间通过brctl addif br0 eth0时，调用了系统调用ioctl()函数，这个函数根据传入的ioctl命令和ifr参数，从通用socket层开始查找，经过net dev层的ioctl，最终根据传入的网桥名称“br0”找到这个设备结构体net_device，该结构的net_device_ops挂接了br_netdev_ops，所以最终调用的是br_dev_ioctl()这个函数
+
+### br_dev_ioctl
+进入该函数，分析一下
+```c
+int br_dev_ioctl(struct net_device *dev, struct ifreq *rq, int cmd)
+{
+	struct net_bridge *br = netdev_priv(dev);
+
+	switch(cmd) {
+	case SIOCDEVPRIVATE:
+		return old_dev_ioctl(dev, rq, cmd);
+
+	case SIOCBRADDIF:
+	case SIOCBRDELIF:
+		return add_del_if(br, rq->ifr_ifindex, cmd == SIOCBRADDIF);
+
+	}
+
+	br_debug(br, "Bridge does not support ioctl 0x%x\n", cmd);
+	return -EOPNOTSUPP;
+}
+```
+首先调用了netdev_priv()从net_device上获取私有设备结构体net_bridge，然后添加和删除都会调用add_del_if()，传入了ifr.ifr_index，也就是要添加的网络接口的索引号，以此来确定要绑定哪一个网络设备
+```c
+static int add_del_if(struct net_bridge *br, int ifindex, int isadd)
+{
+	struct net_device *dev;
+	int ret;
+
+	if (!capable(CAP_NET_ADMIN))
+		return -EPERM;
+
+	dev = __dev_get_by_index(dev_net(br->dev), ifindex);
+	if (dev == NULL)
+		return -EINVAL;
+
+	if (isadd)
+		ret = br_add_if(br, dev);
+	else
+		ret = br_del_if(br, dev);
+
+	return ret;
+}
+```
+调用了__dev_get_by_index()来根据索引获得网络接口设备结构体，然后如果是添加操作，调用br_add_if()，如果是删除操作，调用br_del_if()
+
+先来看看br_add_if，
+```c
+int br_add_if(struct net_bridge *br, struct net_device *dev)
+{
+	struct net_bridge_port *p;
+	int err = 0;
+
+	/* Don't allow bridging non-ethernet like devices */
+	if ((dev->flags & IFF_LOOPBACK) ||
+	    dev->type != ARPHRD_ETHER || dev->addr_len != ETH_ALEN)
+		return -EINVAL;
+
+	/* No bridging of bridges */
+	if (dev->netdev_ops->ndo_start_xmit == br_dev_xmit)
+		return -ELOOP;
+
+	/* Device is already being bridged */
+	if (br_port_exists(dev))
+		return -EBUSY;
+
+	/* No bridging devices that dislike that (e.g. wireless) */
+	if (dev->priv_flags & IFF_DONT_BRIDGE)
+		return -EOPNOTSUPP;
+
+	p = new_nbp(br, dev);
+	if (IS_ERR(p))
+		return PTR_ERR(p);
+
+	err = dev_set_promiscuity(dev, 1);
+	if (err)
+		goto put_back;
+
+	err = kobject_init_and_add(&p->kobj, &brport_ktype, &(dev->dev.kobj),
+				   SYSFS_BRIDGE_PORT_ATTR);
+	if (err)
+		goto err0;
+
+	err = br_fdb_insert(br, p, dev->dev_addr);
+	if (err)
+		goto err1;
+
+	err = br_sysfs_addif(p);
+	if (err)
+		goto err2;
+
+	if (br_netpoll_info(br) && ((err = br_netpoll_enable(p))))
+		goto err3;
+
+	err = netdev_rx_handler_register(dev, br_handle_frame, p);
+	if (err)
+		goto err3;
+
+	dev->priv_flags |= IFF_BRIDGE_PORT;
+
+	dev_disable_lro(dev);
+
+	list_add_rcu(&p->list, &br->port_list);
+
+	spin_lock_bh(&br->lock);
+	br_stp_recalculate_bridge_id(br);
+	br_features_recompute(br);
+
+	if ((dev->flags & IFF_UP) && netif_carrier_ok(dev) &&
+	    (br->dev->flags & IFF_UP))
+		br_stp_enable_port(p);
+	spin_unlock_bh(&br->lock);
+
+	br_ifinfo_notify(RTM_NEWLINK, p);
+
+	dev_set_mtu(br->dev, br_min_mtu(br));
+
+	kobject_uevent(&p->kobj, KOBJ_ADD);
+
+	return 0;
+err3:
+	sysfs_remove_link(br->ifobj, p->dev->name);
+err2:
+	br_fdb_delete_by_port(br, p, 1);
+err1:
+	kobject_put(&p->kobj);
+	p = NULL; /* kobject_put frees */
+err0:
+	dev_set_promiscuity(dev, -1);
+put_back:
+	dev_put(dev);
+	kfree(p);
+	return err;
+}
+```
+首先判断了一下要绑定的网络接口设备是否符合要求，注释说non-ethernet类型都不能绑定
+
+然后判断了网桥是否已经开启，要绑定的接口是否已经绑定，看接口是否不允许绑定，然后调用new_nbp()这个函数，传入网桥设备私有结构体和网络接口设备结构体，返回一个net_bridge_port类型的指针
+```c
+static struct net_bridge_port *new_nbp(struct net_bridge *br,
+				       struct net_device *dev)
+{
+	int index;
+	struct net_bridge_port *p;
+
+	index = find_portno(br);
+	if (index < 0)
+		return ERR_PTR(index);
+
+	p = kzalloc(sizeof(*p), GFP_KERNEL);
+	if (p == NULL)
+		return ERR_PTR(-ENOMEM);
+
+	p->br = br;
+	dev_hold(dev);
+	p->dev = dev;
+	p->path_cost = port_cost(dev);
+	p->priority = 0x8000 >> BR_PORT_BITS;
+	p->port_no = index;
+	p->flags = 0;
+	br_init_port(p);
+	p->state = BR_STATE_DISABLED;
+	br_stp_port_timer_init(p);
+	br_multicast_add_port(p);
+
+	return p;
+}
+```
+调用find_portno()从网桥设备里返回一个可以使用的索引号，然后为这个net_bridge_port结构分配空间
+
+调用br_fdb_insert()将这个net_bridge_port插入到桥接表中，调用br_netpoll_enable()使能netpoll，
+
+调用netdev_rx_handler_register()将br_handle_frame()这个函数注册到了要绑定的网络接口结构体的rx_handler上，这一点很重要
+

@@ -1137,7 +1137,7 @@ __netif_receive_skb这个函数不用多说，就是网卡驱动向内核协议�
 ```
 上面是__netif_receive_skb中一段和rx_handler相关的代码，在此之前，内核做了netpoll接收，遍历了一个ptype_all链表，在此之后，进行了vlan接收和ptype_base链表遍历
 
-![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net-br-03.png)
+![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_br_03.png)
 
 当绑定到桥的接口收到数据包后，在这个rx_handler上，就会调用br_handle_frame()函数进入桥的处理步骤
 

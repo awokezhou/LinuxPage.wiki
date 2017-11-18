@@ -1099,5 +1099,219 @@ static struct net_bridge_port *new_nbp(struct net_bridge *br,
 
 调用br_fdb_insert()将这个net_bridge_port插入到桥接表中，调用br_netpoll_enable()使能netpoll，
 
-调用netdev_rx_handler_register()将br_handle_frame()这个函数注册到了要绑定的网络接口结构体的rx_handler上，这一点很重要
+调用netdev_rx_handler_register()将br_handle_frame()这个函数注册到了要绑定的网络接口结构体的rx_handler上，这一点很重要，为什么向桥里绑定一个网络接口，桥就会收到这个网络结构的数据包，原因就在这里，我们来看看是如何添加的
+```c
+int netdev_rx_handler_register(struct net_device *dev,
+			       rx_handler_func_t *rx_handler,
+			       void *rx_handler_data)
+{
+	ASSERT_RTNL();
 
+	if (dev->rx_handler)
+		return -EBUSY;
+
+	rcu_assign_pointer(dev->rx_handler_data, rx_handler_data);
+	rcu_assign_pointer(dev->rx_handler, rx_handler);
+
+	return 0;
+}
+```
+
+函数的第一个参数是绑定的网络接口的net_device，第二个参数是一个函数指针，第三个参数是这个函数的参数，注释的意识大概是说这个注册函数会为网络接口注册一个接收句柄，这个句柄将会在`__netif_receive_skb`函数中被调用
+
+### __netif_receive_skb
+```c
+__netif_receive_skb这个函数不用多说，就是网卡驱动向内核协议栈传递skb的接口，skb在这个接口中分发到不同的地方，具体看一看
+
+	/* Handle special case of bridge or macvlan */
+	rx_handler = rcu_dereference(skb->dev->rx_handler);
+	if (rx_handler) {
+		if (pt_prev) {
+			ret = deliver_skb(skb, pt_prev, orig_dev);
+			pt_prev = NULL;
+		}
+		skb = rx_handler(skb);
+		if (!skb)
+			goto out;
+	}
+```
+上面是__netif_receive_skb中一段和rx_handler相关的代码，在此之前，内核做了netpoll接收，遍历了一个ptype_all链表，在此之后，进行了vlan接收和ptype_base链表遍历
+
+![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net-br-03.png)
+
+当绑定到桥的接口收到数据包后，在这个rx_handler上，就会调用br_handle_frame()函数进入桥的处理步骤
+
+## bridge的数据处理
+```c
+struct sk_buff *br_handle_frame(struct sk_buff *skb)
+{
+	struct net_bridge_port *p;
+	const unsigned char *dest = eth_hdr(skb)->h_dest;
+	int (*rhook)(struct sk_buff *skb);
+
+	if (skb->pkt_type == PACKET_LOOPBACK)
+		return skb;
+
+	if (!is_valid_ether_addr(eth_hdr(skb)->h_source))
+		goto drop;
+
+	skb = skb_share_check(skb, GFP_ATOMIC);
+	if (!skb)
+		return NULL;
+
+	p = br_port_get_rcu(skb->dev);
+
+	if (unlikely(is_link_local(dest))) {
+		/* Pause frames shouldn't be passed up by driver anyway */
+		if (skb->protocol == htons(ETH_P_PAUSE))
+			goto drop;
+
+		/* If STP is turned off, then forward */
+		if (p->br->stp_enabled == BR_NO_STP && dest[5] == 0)
+			goto forward;
+
+		if (NF_HOOK(NFPROTO_BRIDGE, NF_BR_LOCAL_IN, skb, skb->dev,
+			    NULL, br_handle_local_finish))
+			return NULL;	/* frame consumed by filter */
+		else
+			return skb;	/* continue processing */
+	}
+
+forward:
+	switch (p->state) {
+	case BR_STATE_FORWARDING:
+		rhook = rcu_dereference(br_should_route_hook);
+		if (rhook != NULL) {
+			if (rhook(skb))
+				return skb;
+			dest = eth_hdr(skb)->h_dest;
+		}
+		/* fall through */
+	case BR_STATE_LEARNING:
+		if (!compare_ether_addr(p->br->dev->dev_addr, dest))
+			skb->pkt_type = PACKET_HOST;
+
+		NF_HOOK(NFPROTO_BRIDGE, NF_BR_PRE_ROUTING, skb, skb->dev, NULL,
+			br_handle_frame_finish);
+		break;
+	default:
+drop:
+		kfree_skb(skb);
+	}
+	return NULL;
+}
+```
+
+首先做了一些前提判断，然后调用br_port_get_rcu()函数获得net_bridge_port，其实就是从dev->rx_handler_data返回之前注册过的数据，也就是在往桥里绑定接口时注册的桥的net_bridge_port结构
+
+调用is_link_local()判断数据包是否发往本机，看看代码
+```c
+static inline int is_link_local(const unsigned char *dest)
+{
+	__be16 *a = (__be16 *)dest;
+	static const __be16 *b = (const __be16 *)br_group_address;
+	static const __be16 m = cpu_to_be16(0xfff0);
+
+	return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | ((a[2] ^ b[2]) & m)) == 0;
+}
+```
+这里用skb的目的mac地址和预先设置的一个全局变量br_group_address比较，br_group_address的值为
+```c
+const u8 br_group_address[ETH_ALEN] = { 0x01, 0x80, 0xc2, 0x00, 0x00, 0x00 };
+```
+即就是skb的目的mac地址为这个地址段的，就判断为发往本机，会调用一个钩子函数NF_HOOK，钩子点为NF_BR_LOCAL_IN，回调函数为br_handle_local_finish
+
+如果不是发往本机的，也会调用一个钩子函数，钩子点为NF_BR_PRE_ROUTING，回调函数为br_handle_frame_finish
+
+这里的钩子函数NF_HOOK()道理和netfilter类似，就是在内核数据流经的固定一些点上留好位置，其余模块可以利用这些位置，添加一些额外的函数，当数据包走到这些位置时，就会传递给额外的函数去使用
+
+NF_BR_LOCAL_IN的回调函数如下
+```c
+static int br_handle_local_finish(struct sk_buff *skb)
+{
+	struct net_bridge_port *p = br_port_get_rcu(skb->dev);
+
+	br_fdb_update(p->br, p, eth_hdr(skb)->h_source);
+	return 0;	 /* process further */
+}
+```
+函数中调用了br_fdb_update()，传入skb的源mac地址，猜测应该是对skb的源mac地址进行学习，以维护fdb
+
+再来看看NF_BR_PRE_ROUTING的回调函数
+
+```c
+int br_handle_frame_finish(struct sk_buff *skb)
+{
+	const unsigned char *dest = eth_hdr(skb)->h_dest;
+	struct net_bridge_port *p = br_port_get_rcu(skb->dev);
+	struct net_bridge *br;
+	struct net_bridge_fdb_entry *dst;
+	struct net_bridge_mdb_entry *mdst;
+	struct sk_buff *skb2;
+
+	if (!p || p->state == BR_STATE_DISABLED)
+		goto drop;
+
+	/* insert into forwarding database after filtering to avoid spoofing */
+	br = p->br;
+	br_fdb_update(br, p, eth_hdr(skb)->h_source);
+
+	if (is_multicast_ether_addr(dest) &&
+	    br_multicast_rcv(br, p, skb))
+		goto drop;
+
+	if (p->state == BR_STATE_LEARNING)
+		goto drop;
+
+	BR_INPUT_SKB_CB(skb)->brdev = br->dev;
+
+	/* The packet skb2 goes to the local host (NULL to skip). */
+	skb2 = NULL;
+
+	if (br->dev->flags & IFF_PROMISC)
+		skb2 = skb;
+
+	dst = NULL;
+
+	if (is_multicast_ether_addr(dest)) {
+		mdst = br_mdb_get(br, skb);
+		if (mdst || BR_INPUT_SKB_CB_MROUTERS_ONLY(skb)) {
+			if ((mdst && !hlist_unhashed(&mdst->mglist)) ||
+			    br_multicast_is_router(br))
+				skb2 = skb;
+			br_multicast_forward(mdst, skb, skb2);
+			skb = NULL;
+			if (!skb2)
+				goto out;
+		} else
+			skb2 = skb;
+
+		br->dev->stats.multicast++;
+	} else if ((dst = __br_fdb_get(br, dest)) && dst->is_local) {
+		skb2 = skb;
+		/* Do not forward the packet since it's local. */
+		skb = NULL;
+	}
+
+	if (skb) {
+		if (dst)
+			br_forward(dst->dst, skb, skb2);
+		else
+			br_flood_forward(br, skb, skb2);
+	}
+
+	if (skb2)
+		return br_pass_frame_up(skb2);
+
+out:
+	return 0;
+drop:
+	kfree_skb(skb);
+	goto out;
+}
+```
+这里判断了时组播还是单播，并将数据包发往不同的地方
+
+总结一下，上图
+
+![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_br_04.png)

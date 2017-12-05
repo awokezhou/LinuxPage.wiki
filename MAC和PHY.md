@@ -46,3 +46,24 @@ MAC和和PHY最重要的部分，在于MAC和PHY的连接接口，该标准由IE
 * 数据接口，有MII、GMII、RMII、SMII、RGMII、SGMII等
 * 管理接口，MDC/MDIO
 
+### MII
+MII接口既是媒体独立接口的统称，也是其中一种接口，一共16根线
+* RXD[0:3]，数据接收信号线
+* TXD[0:3]，数据发送信号线
+* TX_ER，发送数据错误提示信号
+* RX_ER，接收数据错误提示信号
+* TX_EN，发送使能
+* RX_EN，接收使能
+* TX_CLK，发送参考时钟
+* RX_CLK，接收参考时钟
+* 
+
+### RMII
+
+### SMII
+
+### GMII
+
+### RGMII
+
+### SGMII

@@ -6,14 +6,7 @@
 * [TCP性能优化总结](https://github.com/awokezhou/LinuxPage/wiki/TCP%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96%E6%80%BB%E7%BB%93Y)
 
 ## Machine Learning
-* [3.0 Migration Guide](https://github.com/onevcat/Kingfisher/wiki/Kingfisher-3.0-Migration-Guide)
-* [2.0 Migration Guide](https://github.com/onevcat/Kingfisher/wiki/Kingfisher-2.0-Migration-Guide)
 
 ## Communication
-* [FAQ](https://github.com/onevcat/Kingfisher/wiki/FAQ)
-* [Ask a question](http://stackoverflow.com/search?q=kingfisher)
-* [Submit an issue](https://github.com/onevcat/Kingfisher/issues/new)
-* [Open a pull request](https://github.com/onevcat/Kingfisher/compare)
 
 ## Information
-* [Change Log](https://github.com/onevcat/Kingfisher/blob/master/CHANGELOG.md)

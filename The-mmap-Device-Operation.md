@@ -67,5 +67,144 @@ prot
 
 对创建出来的VMA的保护机制，驱动可以在vma->vm_page_prot获取到该值
 
+## 示例
+创建一个misc设备，并创建一块空间，应用程序读取misc设备，映射这块空间，并读取数据结构中的值
+
+驱动代码
+
+```c
+#include <linux/init.h>  
+#include <linux/kernel.h>  
+#include <linux/module.h>  
+#include <linux/fs.h>  
+#include <linux/slab.h>  
+#include <linux/mm.h>  
+#include <linux/miscdevice.h> 
+
+typedef struct {
+    int num;
+    char buf[256];
+} mmmptest_ctx;
+
+#define DEV_NAME "mmptest" 
+static mmmptest_ctx *sh_mem = NULL;
+#define SHARE_MEM_SIZE (PAGE_SIZE * 2)  
 
 
+static struct vm_operations_struct mmptest_vm_ops; 
+
+
+static int mmptest_mmap(struct file *filp, struct vm_area_struct *vma)  
+{
+    int ret;
+    struct page *page = NULL;
+    unsigned long size = (unsigned long)(vma->vm_end - vma->vm_start);  
+
+    if (size > SHARE_MEM_SIZE)  
+    {  
+        ret = -EINVAL;  
+        goto err;  
+    } 
+
+    page = virt_to_page((unsigned long)sh_mem + (vma->vm_pgoff << PAGE_SHIFT));
+    ret = remap_pfn_range(vma, vma->vm_start, page_to_pfn(page), size, vma->vm_page_prot); 
+    if (ret)  
+    {  
+        goto err;  
+    }  
+
+    vma->vm_ops = &mmptest_vm_ops; 
+    return 0; 
+    
+err:
+    return ret;
+}
+
+static struct file_operations mmptest_fops =  
+{  
+    .owner = THIS_MODULE,  
+    .mmap = mmptest_mmap,  
+};  
+
+static struct miscdevice mmptest_dev =  
+{  
+    .minor = MISC_DYNAMIC_MINOR,
+    .name = DEV_NAME,
+    .fops = &mmptest_fops,  
+};  
+
+static int mmptest_init(void)
+{
+    int ret;
+
+    ret = misc_register(&mmptest_dev);
+    if (ret) {
+        printk("register misc device error\n");
+        return ret;
+    }
+
+    printk("register misc ok\n");
+
+    sh_mem = kmalloc(SHARE_MEM_SIZE, GFP_KERNEL);  
+    if (!sh_mem) {
+        printk("kmalloc error\n");
+        goto err;
+    }
+
+    sh_mem->num = 56;
+    sprintf(sh_mem->buf, "SDASDACAC");
+
+    printk("kmalloc ok\n");
+    return 0;
+
+err:
+    misc_deregister(&mmptest_dev); 
+    return ret;
+}
+
+static void mmptest_exit(void)  
+{  
+    kfree(sh_mem);  
+  
+    misc_deregister(&mmptest_dev);  
+}  
+
+module_init(mmptest_init);  
+module_exit(mmptest_exit);  
+  
+MODULE_LICENSE("Dual BSD/GPL");  
+```
+
+用户空间代码
+```c
+#include <fcntl.h>  
+#include <unistd.h>  
+#include <sys/mman.h>  
+
+typedef struct {
+    int num;
+    char buf[256];
+} mmmptest_ctx;
+
+#define DEV_NAME "/dev/mmptest" 
+
+static mmmptest_ctx *ctx = NULL;
+
+
+int main(int argc, char *argv[])
+{
+    int kfd;
+
+    kfd = open(DEV_NAME, O_RDWR|O_NDELAY);
+    if (kfd < 0) {
+        printf("open file %s error\n", DEV_NAME);
+        return -1;
+    }
+
+    ctx = (mmmptest_ctx *)mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, kfd, 0);
+    printf("num %d, buf %s\n", ctx->num, ctx->buf);
+    munmap(ctx, 4096);  
+
+    return 0;
+}   
+```

@@ -208,3 +208,6 @@ int main(int argc, char *argv[])
     return 0;
 }   
 ```
+
+## 注意
+如需在应用层实时监控内核的mmap空间，则需要定时做映射，而不是只做一次映射

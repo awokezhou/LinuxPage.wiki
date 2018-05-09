@@ -36,3 +36,35 @@ keep-alive现在已经不再使用，在HTTP/1.1规范中已经没有对keep-ali
 ## HTTP/1.1 persistend
 HTTP/1.1默认激活，即TCP连接默认是持久的，要在事务处理后关闭连接，需要在首部中包含Connection:close
 
+## 实现方案
+![keep alive实现](https://github.com/awokezhou/LinuxPage/blob/master/res/img/Network/net_kalive_01.png)
+keep alive的实现，共分为4个部分，初始化`keep_alive_init`、添加`keep_alive_add`、检测`keep_alive_check`和更新`keep_alive_update`
+
+## 数据结构
+根据keep-alive的选项，设计一个简易的结构，此结构用于记录一个TCP连接的keep-alive情况
+```python
+def http_keep_alive{
+    fd;    /* TCP连接的文件描述符 */
+    req_number;    /* 此连接已经处理的事务数 */
+    time;    /* 此连接建立的时间 */
+    ka_flag;    /* keep-alive标志 */
+    list _head;
+}
+```
+在服务器中，以链表keep_alive_list形式维护所有TCP连接的keep-alive结构
+
+## init
+服务器初始化时，对keep_alive_list链表进行初始化
+
+## add
+服务器接收到HTTP请求，解析后，如果发现首部有Connection:keep-alive内容，则进行添加操作，记录此时的时刻到time成员，初始化req_number为0，记录文件描述符到fd，设置ka_flag为alive
+
+## check
+当一个事务处理完成后，服务器释放请求体，此时判断是否应该断开连接，判断条件有两条
+1. 获取当前时刻，计算当前时刻与time的差值，是否此差值 >= 服务器规定的keep-alive超时时间
+2. req_number++，并判断req_number值是否 >= 服务器规定的keep-alive最大处理事务数
+
+如果以上任何一个条件不满足，则断开与客户端的连接
+
+## update
+一个单独的任务，定时轮询每条连接的keep-alive超时时间是否到达，或者是否事务处理数到达上限，如果任意条件满足，则断开连接

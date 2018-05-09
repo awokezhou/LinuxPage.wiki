@@ -34,3 +34,5 @@ keep-alive现在已经不再使用，在HTTP/1.1规范中已经没有对keep-ali
 3. 不能够与不确定是否支持Connection首部的代理服务器建立keep-alive连接，以防止出现哑代理
 
 ## HTTP/1.1 persistend
+HTTP/1.1默认激活，即TCP连接默认是持久的，要在事务处理后关闭连接，需要在首部中包含Connection:close
+

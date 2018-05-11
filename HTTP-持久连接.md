@@ -68,17 +68,3 @@ def http_keep_alive{
 
 ## update
 一个单独的任务，定时轮询每条连接的keep-alive超时时间是否到达，或者是否事务处理数到达上限，如果任意条件满足，则断开连接
-
-
-<script type="text/javascript" async src="https://cdn.mathjax.org/mathjax/latest/MathJax.js?config=TeX-MML-AM_CHTML"> </script>
-formula1: $$n==x$$
-
-formula2: $$n!=x$$
-
-formula3: (m==y)
-
-formula4: [m!=y]
-
-formula5: \(k==z\)
-
-formula6: \[k!=z\]

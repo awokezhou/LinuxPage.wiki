@@ -360,7 +360,7 @@ struct usb_hcd *usb_create_hcd (const struct hc_driver *driver,
 
 从数据结构的角度来看，hcd的创建都做了什么呢？分配了一个内存空间，包括一个usb_hcd和ehci_hcd，这个空间的指针为hcd，给hcd的self成员赋值，如下图
 
-https://github.com/awokezhou/LinuxPage/blob/master/res/img/DeviceDriver/LDD-USB-03.png
+![]( https://github.com/awokezhou/LinuxPage/blob/master/res/img/DeviceDriver/LDD-USB-03.png)
 
 hcd通过指针连接的方式把ehci_fsl_hc_driver的所有操作函数关联起来
 
@@ -671,7 +671,7 @@ struct usb_device *usb_alloc_dev(struct usb_device *parent,
 #### 根集线器端点初始化
 分析代码之前，先简单介绍一下端点的概念。在USB标准规定中，端点是用于进行USB通信的基本单位，像管道一样，端点有两个方向，一个是由主机向设备(OUT)，一个是由设备向主机。端点的种类有4种，分别为控制(controller)、中断(interrupt)、块(bluk)和等时(isochronous)。内核中使用struct usb_host_endpoint结构来描述一个端点，其中包含一个struct usb_endpoint_descriptor结构用来描述端点的实际信息，如端点地址、方向、类型、最大包大小和间隔，如下图
 
-https://github.com/awokezhou/LinuxPage/blob/master/res/img/DeviceDriver/LDD-USB-04.png
+![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/DeviceDriver/LDD-USB-04.png)
 
 又因为每个设备默认情况下都必须有一个控制端点“endpoint0”，所以在根集线器的数据结构0号端点是一个结构体实例，而其他端点只有指针
 ```c

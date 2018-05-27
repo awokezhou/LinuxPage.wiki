@@ -715,7 +715,18 @@ void usb_enable_endpoint(struct usb_device *dev, struct usb_host_endpoint *ep)
 		((dev)->toggle[out] = ((dev)->toggle[out] & ~(1 << (ep))) | \
 		 ((bit) << (ep)))
 ```
-其实就是为ep0的toggle[2]中的两个成员赋值。然后将dev->ep_out[0]和dev->ep_in[0]这两个指针指向ep0。
+其实就是为ep0的toggle[2]中的两个成员赋值。然后将dev->ep_out[0]和dev->ep_in[0]这两个指针指向ep0。ep_in和ep_out是usb_device中的输入和输入端点的指针，各16个，说明usb设备最多有16个输入输出端点。
 
+下一步判断了函数传入的参数parent是否存在，这里函数传入的parent参数为NULL，所以不存在。因为是根集线器，所以不存在父设备。又有一些结构体指针的关联，还是用图来说明
 
+![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/DeviceDriver/LDD-USB-05.png)
 
+简单来说就是将根集线器数据结构usb_device与主机控制器数据结构usb_hcd进行了关联，怎么关联的呢？将根集线器的通用设备成员device dev的父对象设置为usb总线的控制器，也就是主机控制器fsl-ehci，然后将根集线器的总线指针usb_bus *bus指向主机控制器的总线成员self。
+
+至此，usb_alloc_dev()函数执行完成，已经分配好一个根集线器数据结构，并进行了一些初始化工作，但是到目前为止，根集线器设备仍然没有被注册到系统，所以其probe函数仍然没有被调用。
+
+接下来调用了hcd驱动的reset函数，向系统注册了usb_hcd_irq()作为主机控制器的中断例程，调用hcd的start函数。调用register_root_hub()向系统注册根集线器，调用usb_hcd_poll_rh_status()启动轮询端口状态。这些部分内容比较多，关系比较复杂，我们先上一张图从主机控制和根集线器两条线来看整个过程和它们之间的关系
+
+![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/DeviceDriver/LDD-USB-06.png)
+
+下面我们来分别分析register_root_hub()、hcd的reset和start、hcd的中断函数usb_hcd_irq()以及定时器函数rh_timer_func()主要作用。

@@ -41,6 +41,18 @@ Content-Type: multipart/form-data; boundary=${bound}
 ```
 
 在js代码中，调用`<form>`的submit方法，即可让浏览器发送包含选择文件为附件的HTTP POST请求报文，Server端进行解析和下载，完成文件传输工作
+```js
+dialog.confirm(upgrade_lang, function(result){
+    var options = {
+        type: 'post',
+        url: "xxx" + + $.param(
+            ...,
+        ),
+        cache:false,
+    }
+    $("#test_form").ajaxSubmit(options);
+});
+```
 
 ## 升级文件制作
 一般的嵌入式Linux系统，升级文件的内容大致包括uboot、kernel、romfs和usrconfg等内容，升级文件形式的两种：kernel+romfs+usrconfg[upgrade.bin]，uboot+kernel+romfs+usrconfig[upgrade_boot.bin]

@@ -29,7 +29,7 @@ Content-Type: multipart/form-data; boundary=${bound}
 
 其中${bound} 是一个占位符，代表自己规定的分割符，其作用是如果附件有多个，用这个分隔符来分割。分隔符格式可以自己任意规定，但为了避免和正常文本重复了，尽量要使用复杂一点的内容
 
-在前端代码中，此属性填写在<form>表单中
+在前端代码中，此属性填写在`<form>`表单中
 ```html
 <form id="test_form" name="test_form" enctype="multipart/form-data">
     ... ...
@@ -40,7 +40,7 @@ Content-Type: multipart/form-data; boundary=${bound}
 </form>
 ```
 
-在js代码中，调用<form>的submit方法，即可让浏览器发送包含选择文件为附件的HTTP POST请求报文，Server端进行解析和下载，完成文件传输工作
+在js代码中，调用`<form>`的submit方法，即可让浏览器发送包含选择文件为附件的HTTP POST请求报文，Server端进行解析和下载，完成文件传输工作
 
 ## 升级文件制作
 一般的嵌入式Linux系统，升级文件的内容大致包括uboot、kernel、romfs和usrconfg等内容，升级文件形式的两种：kernel+romfs+usrconfg[upgrade.bin]，uboot+kernel+romfs+usrconfig[upgrade_boot.bin]

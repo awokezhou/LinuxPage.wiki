@@ -729,4 +729,4 @@ void usb_enable_endpoint(struct usb_device *dev, struct usb_host_endpoint *ep)
 
 ![](https://github.com/awokezhou/LinuxPage/blob/master/res/img/DeviceDriver/LDD-USB-06.png)
 
-下面我们来分别分析register_root_hub()、hcd的reset和start、hcd的中断函数usb_hcd_irq()以及定时器函数rh_timer_func()主要作用。
+后文分别分析register_root_hub()、hcd的reset和start、hcd的中断函数usb_hcd_irq()以及定时器函数rh_timer_func()主要作用。

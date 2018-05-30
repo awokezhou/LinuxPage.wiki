@@ -9,7 +9,10 @@
 
 ## Device Driver
 * [The mmap Device Operation](https://github.com/awokezhou/LinuxPage/wiki/The-mmap-Device-Operation)
-* [USB——usb core 初始化](https://github.com/awokezhou/LinuxPage/wiki/USB%E2%80%94%E2%80%94usb-core-%E5%88%9D%E5%A7%8B%E5%8C%96)
+* [usb core 初始化](https://github.com/awokezhou/LinuxPage/wiki/USB%E2%80%94%E2%80%94usb-core-%E5%88%9D%E5%A7%8B%E5%8C%96)
+* [hcd driver 初始化](https://github.com/awokezhou/LinuxPage/wiki/USB%E2%80%94%E2%80%94usb-host-controller-driver%E5%88%9D%E5%A7%8B%E5%8C%96)
+* [root hub 初始化](https://github.com/awokezhou/LinuxPage/wiki/USB%E2%80%94%E2%80%94usb-root-hub%E6%B3%A8%E5%86%8C)
+* [hcd reset&start](https://github.com/awokezhou/LinuxPage/wiki/USB%E2%80%94%E2%80%94usb-host-controller-reset&start)
 
 ## Others
 * [Git——局域网分布式版本控制](https://github.com/awokezhou/LinuxPage/wiki/%E5%B1%80%E5%9F%9F%E7%BD%91%E5%88%86%E5%B8%83%E5%BC%8F%E7%89%88%E6%9C%AC%E6%8E%A7%E5%88%B6)

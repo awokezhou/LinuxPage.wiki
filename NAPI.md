@@ -156,7 +156,7 @@ Done: poll将数据包从rx ring中接收的次数
 
 Ndone:Done的相反情况，没能在poll中完成接收测次数
 
-当报大小为60时，仅产生了17个接收中断，系统不能在1个中断中处理这种负载水平的包。当负载稍微降低时，接收中断数量上升，
+当报大小为60时，仅产生了17个接收中断，系统不能在1个中断中处理这种负载水平的包。当负载稍微降低时，接收中断数量上升。
 
 # 参考文献
 [networking:napi](https://wiki.linuxfoundation.org/networking/napi)

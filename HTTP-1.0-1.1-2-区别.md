@@ -89,9 +89,6 @@ GET /home.html HTTP/1.0
 
 互联网工程师指导组开始管理HTTP的处理，他们坚持改进HTTP/1.1以保护IP地址。因为HTTP/1.1必须要保持和HTTP/1.0的互操作性，它不能改变请求头的格式。HTTP/1.1添加了一个`Host`首部，用来携带主机名。报文例子如下
 
-
-# 参考文献
-[Key differences between HTTP=1.0 and HTTP=1.1. Balachander Krishnamurthy a,Ł, Jeffrey C. Mogul b, David M. Kristol c](http://www.ra.ethz.ch/cdstore/www8/data/2136/pdf/pd1.pdf)
 ```c
 GET /home.html HTTP/1.1
 Host: example.org
@@ -100,3 +97,6 @@ Host: example.org
 如果URL使用的端口非80端口，也包含在`Host`首部中。
 
 因为HTTP/1.0客户端不会发送`Host`首部，HTTP/1.1服务器不能简单的拒绝不含有该头部的报文。HTTP/1.1标准要求服务器必须拒绝接收任何不包含`Host`首部的HTTP/1.1报文。
+
+# 参考文献
+[Key differences between HTTP=1.0 and HTTP=1.1. Balachander Krishnamurthy a,Ł, Jeffrey C. Mogul b, David M. Kristol c](http://www.ra.ethz.ch/cdstore/www8/data/2136/pdf/pd1.pdf)

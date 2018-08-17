@@ -13,3 +13,6 @@ fstat(fd, &stat);
 count = sendfile(socket_fd, fd, &offset, stat.st_size);
 ...
 ```
+
+### 应用层timer导致内核转发性能低
+应用进程中以timer方式定时执行一个任务，发现内核转发数据时吞吐量低了20M

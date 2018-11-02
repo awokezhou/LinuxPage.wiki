@@ -55,3 +55,9 @@ exit 0;
 ```
 因为printf不会另起一行打印
 
+## 快速删除大文件夹和大文件
+xxx/data/ /* 假如data文件夹是你想要删除的文件夹 */
+mkdir null  /* 建立一个目录 */
+rsync --delete-before -d null/ xxx/data/
+
+> data.log
